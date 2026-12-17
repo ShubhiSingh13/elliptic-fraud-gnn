@@ -10,6 +10,10 @@ from typing import Any
 import numpy as np
 import torch
 import yaml
+
+from elliptic_fraud.tracking.mlflow_tracking import (
+    log_training_run,
+)
 from sklearn.metrics import average_precision_score
 
 from elliptic_fraud.models.gnn import DirectedGraphSAGE
@@ -228,6 +232,7 @@ def train_one_run(
     learning_rate: float,
     seed: int,
     output_dir: Path,
+    run_group: str,
 ) -> dict[str, Any]:
     """
     Train one Directed GraphSAGE model.
@@ -440,7 +445,7 @@ def train_one_run(
     with history_path.open("w", encoding="utf-8") as file:
         json.dump(history, file, indent=2)
 
-    return {
+    result = {
         "seed": seed,
         "learning_rate": float(learning_rate),
         "best_epoch": best_epoch,
@@ -448,6 +453,10 @@ def train_one_run(
         "checkpoint": str(checkpoint_path),
         "history": str(history_path),
     }
+
+    log_training_run(result, config, run_group)
+
+    return result
 
 
 # ============================================================
@@ -491,6 +500,7 @@ def run_learning_rate_pilot(
             learning_rate=learning_rate,
             seed=seed,
             output_dir=OUTPUT_DIR / "learning_rate_pilot",
+            run_group="learning_rate_pilot",
         )
 
         results.append(result)
@@ -622,6 +632,7 @@ def run_final_seed_training(
             learning_rate=learning_rate,
             seed=seed,
             output_dir=output_dir,
+            run_group="final_five_seed",
         )
 
         results.append(result)

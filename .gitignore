@@ -63,3 +63,9 @@ mlruns/
 # Keep final trained GNN checkpoints
 !artifacts/gcn/final_five_seed/*.pt
 !artifacts/gnn/final_five_seed/*.pt
+
+# Allow only the processed files required for dashboard inference
+!data/processed/elliptic/
+data/processed/elliptic/*
+!data/processed/elliptic/transaction_graph.pt
+!data/processed/elliptic/scaled_features.pt

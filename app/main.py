@@ -6,6 +6,8 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from inference import load_prediction_resources, predict_transaction
+
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = ROOT / "artifacts"
@@ -375,6 +377,103 @@ def methodology(data: dict):
     )
 
 
+@st.cache_resource(show_spinner="Loading the trained GraphSAGE model...")
+def get_prediction_resources():
+    return load_prediction_resources()
+
+
+@st.cache_data(show_spinner=False)
+def get_cached_prediction(transaction_id: int) -> dict:
+    graph, model, threshold = get_prediction_resources()
+    return predict_transaction(graph, model, threshold, transaction_id)
+
+
+def transaction_prediction():
+    st.title("Transaction Prediction")
+    st.caption(
+        "Look up a transaction from the original Elliptic dataset "
+        "and obtain a retrospective GraphSAGE prediction."
+    )
+
+    st.info(
+        "Enter a transaction ID from the Elliptic dataset. "
+        "This feature predicts transactions in the existing dataset; "
+        "it does not score new or live blockchain transactions."
+    )
+
+    transaction_id_text = st.text_input(
+        "Transaction ID",
+        placeholder="e.g. 299044844",
+        help="Enter the transaction ID exactly as it appears in the dataset.",
+    )
+
+    if st.button("Predict transaction", type="primary"):
+        if not transaction_id_text.strip():
+            st.warning("Please enter a transaction ID.")
+            return
+
+        try:
+            transaction_id = int(transaction_id_text.strip())
+            if transaction_id < 0:
+                st.warning("Transaction ID must be a non-negative integer.")
+                return
+
+            with st.spinner("Looking up transaction and generating prediction..."):
+                result = get_cached_prediction(transaction_id)
+
+        except ValueError as exc:
+            st.error(str(exc))
+            return
+        except (FileNotFoundError, KeyError, RuntimeError) as exc:
+            st.error(f"Could not generate the prediction: {exc}")
+            return
+
+        st.divider()
+        st.subheader("Prediction result")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            st.metric("Predicted class", result["predicted_class"])
+
+        with col2:
+            st.metric(
+                "Illicit probability",
+                f"{result['probability']:.4%}",
+            )
+
+        st.progress(result["probability"])
+
+        details = st.columns(3)
+        details[0].metric("Time step", result["time_step"])
+        details[1].metric("Dataset split", result["split"].title())
+        details[2].metric(
+            "Classification threshold",
+            f"{result['threshold']:.4f}",
+        )
+
+        st.markdown("**Transaction details**")
+        st.write(f"Transaction ID: `{result['transaction_id']}`")
+        st.write(f"Actual dataset label: **{result['actual_class']}**")
+
+        if result["actual_label"] == -1:
+            st.info(
+                "This transaction has an unknown ground-truth label "
+                "in the dataset, so its prediction cannot be directly "
+                "verified against a known label."
+            )
+        elif result["predicted_label"] == result["actual_label"]:
+            st.success("The prediction matches the known dataset label.")
+        else:
+            st.warning("The prediction differs from the known dataset label.")
+
+        st.caption(
+            "Prediction uses the saved seed-42 Directed GraphSAGE model "
+            "and its validation-selected F1 threshold. An individual "
+            "prediction is not evidence of overall model accuracy."
+        )
+
+
 def main():
     data = load_artifacts()
 
@@ -383,18 +482,25 @@ def main():
         st.caption("Research dashboard")
         page = st.radio(
             "Navigation",
-            ["Overview", "Model performance", "Methodology & limitations"],
+            [
+                "Overview",
+                "Model performance",
+                "Methodology & limitations",
+                "Transaction Prediction",
+            ],
         )
         st.divider()
-        st.caption("Artifact-backed view")
-        st.caption("No model retraining or live inference is performed.")
+        st.caption("Artifact-backed research dashboard")
+        st.caption("Dataset-based prediction; no live blockchain scoring.")
 
     if page == "Overview":
         overview(data)
     elif page == "Model performance":
         model_comparison(data)
-    else:
+    elif page == "Methodology & limitations":
         methodology(data)
+    else:
+        transaction_prediction()
 
     st.divider()
     st.caption(
